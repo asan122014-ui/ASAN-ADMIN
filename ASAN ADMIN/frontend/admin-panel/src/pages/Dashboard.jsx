@@ -701,6 +701,8 @@ function Dashboard() {
       }
 
       if (assignmentInFlight.current || request.matchingStatus === "Offered") return;
+      const commuteMatch = request.requestType === "commute";
+      if (commuteMatch && !window.confirm("Has this driver agreed to the ride and schedule? Confirming will notify the parent.")) return;
       assignmentInFlight.current = true;
       setAssigningRequestId(request._id);
       try {
@@ -718,13 +720,11 @@ function Dashboard() {
         const response =
           await assignDriver(
             request._id,
-            driver.driverId
+            driver.driverId,
+            { driverConfirmed: commuteMatch }
           );
 
-        console.log(
-          "Assign driver response:",
-          response
-        );
+
 
         alert(
           response?.message ||
@@ -1447,6 +1447,9 @@ function Dashboard() {
                               ?.name ||
                               "-"}
 
+                            {request.commute && <div className="mt-1 text-sm font-medium text-[#625B53]">
+                              {request.commute.mode === "tuition" ? "Tuition" : "Office"} · {request.commute.period === "weekly" ? "Weekly" : "Monthly"}
+                            </div>}
                           </td>
 
                           <td className="text-[#625B53]">
@@ -1534,7 +1537,7 @@ function Dashboard() {
                                   transition
                                 "
                               >
-                                {assigningRequestId === request._id ? "Sending request…" : "Assign Driver"}
+                                {assigningRequestId === request._id ? "Working…" : request.commute ? "Review & match" : "Assign Driver"}
                               </button>
 
                             )}
@@ -1633,7 +1636,7 @@ function Dashboard() {
                   </h2>
 
                   <p className="text-[#8C8276] mt-1">
-                    Choose an approved driver for this parent.
+                    {selectedRequest.commute ? "Review the schedule and confirm an approved driver has agreed before recording a match." : "Choose an approved driver for this parent."}
                   </p>
 
                 </div>
@@ -1734,6 +1737,25 @@ function Dashboard() {
                     APPROVED DRIVERS
                 =========================================== */}
 
+                {selectedRequest.commute && (() => {
+                  const ride = selectedRequest.commute;
+                  const rider = ride.riderName || selectedRequest.childId?.name || selectedRequest.parentId?.name;
+                  const time = (value) => {
+                    if (!value) return "";
+                    const [hour, minute] = value.split(":").map(Number);
+                    return (hour % 12 || 12) + ":" + String(minute).padStart(2, "0") + (hour >= 12 ? " PM" : " AM");
+                  };
+                  return <section className="mb-5 rounded-xl border border-[#EEE4D5] bg-[#FFFDF8] p-4 text-sm text-[#4A433B]">
+                    <h3 className="mb-2 font-bold">{ride.mode === "tuition" ? "Tuition ride" : "Office ride"} · {ride.period === "weekly" ? "Weekly" : "Monthly"}</h3>
+                    <dl className="grid gap-2">
+                      <div><dt className="font-bold inline">Rider: </dt><dd className="inline">{rider}{ride.riderAge ? " (age " + ride.riderAge + ")" : ""}</dd></div>
+                      <div><dt className="font-bold inline">Pickup: </dt><dd className="inline">{ride.pickup}</dd></div>
+                      <div><dt className="font-bold inline">Destination: </dt><dd className="inline">{ride.destination}</dd></div>
+                      <div><dt className="font-bold inline">Schedule: </dt><dd className="inline">{ride.startDate} to {ride.lastDate} · {ride.days?.join(", ")} · {time(ride.pickupTime)}{ride.returnTime ? " / " + time(ride.returnTime) : " · One-way"}</dd></div>
+                      <div><dt className="font-bold inline">Vehicle and fare estimate: </dt><dd className="inline">{ride.vehicleType === "VAN" ? "Van" : "Auto"} · ₹{Number(ride.estimatedTotal).toLocaleString("en-IN")}</dd></div>
+                    </dl>
+                  </section>;
+                })()}
                 <h3 className="text-2xl font-black mb-5 text-[#1C1917]">
                   Recommended Drivers
                 </h3>
@@ -1827,7 +1849,7 @@ function Dashboard() {
                                 transition
                               "
                             >
-                              {(selectedRequest.rejectedDriverIds || []).includes(driver.driverId) ? "Declined" : (selectedRequest.delayedDriverIds || []).includes(driver.driverId) ? "Delayed" : assigningRequestId === selectedRequest._id ? "Sending…" : selectedRequest.matchingStatus === "Offered" ? "Waiting for response" : "Assign"}
+                              {(selectedRequest.rejectedDriverIds || []).includes(driver.driverId) ? "Declined" : (selectedRequest.delayedDriverIds || []).includes(driver.driverId) ? "Delayed" : assigningRequestId === selectedRequest._id ? "Sending…" : selectedRequest.matchingStatus === "Offered" ? "Waiting for response" : selectedRequest.commute ? "Record match" : "Assign"}
                             </button>
 
                           </div>

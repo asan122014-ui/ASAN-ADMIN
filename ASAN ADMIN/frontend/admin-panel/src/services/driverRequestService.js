@@ -21,7 +21,8 @@ export const getDriverRequests =
 export const assignDriver =
   async (
     requestId,
-    driverId
+    driverId,
+    { driverConfirmed = false } = {}
   ) => {
     if (!requestId) {
       throw new Error(
@@ -39,7 +40,7 @@ export const assignDriver =
       await adminApi.put(
         `/driver-request/${requestId}/assign`,
         {
-          driverId,
+          driverId, ...(driverConfirmed ? { driverConfirmed: true } : {}),
         }
       );
 
