@@ -1749,6 +1749,7 @@ function Dashboard() {
                     <h3 className="mb-2 font-bold">{ride.mode === "tuition" ? "Tuition ride" : "Office ride"} · {ride.period === "weekly" ? "Weekly" : "Monthly"}</h3>
                     <dl className="grid gap-2">
                       <div><dt className="font-bold inline">Rider: </dt><dd className="inline">{rider}{ride.riderAge ? " (age " + ride.riderAge + ")" : ""}</dd></div>
+                      {ride.mode === "office" && ride.rider === "other" && ride.riderPhone && <div><dt className="font-bold inline">Rider phone: </dt><dd className="inline">{ride.riderPhone}</dd></div>}
                       <div><dt className="font-bold inline">Pickup: </dt><dd className="inline">{ride.pickup}</dd></div>
                       <div><dt className="font-bold inline">Destination: </dt><dd className="inline">{ride.destination}</dd></div>
                       <div><dt className="font-bold inline">Schedule: </dt><dd className="inline">{ride.startDate} to {ride.lastDate} · {ride.days?.join(", ")} · {time(ride.pickupTime)}{ride.returnTime ? " / " + time(ride.returnTime) : " · One-way"}</dd></div>
