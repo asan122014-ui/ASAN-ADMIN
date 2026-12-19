@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Eye,
   EyeOff,
   LockKeyhole,
+  KeyRound,
   Mail,
   ShieldCheck,
 } from "lucide-react";
@@ -14,8 +15,6 @@ import {
 } from "../services/adminAuthService";
 
 function Login() {
-  const [challengeId,setChallengeId]=useState("");
-  const [otp,setOtp]=useState("");
   const [email, setEmail] =
     useState("");
 
@@ -37,8 +36,10 @@ function Login() {
     setErrorMessage,
   ] = useState("");
 
-  const navigate =
-    useNavigate();
+  const [challenge, setChallenge] = useState(null);
+  const [otp, setOtp] = useState("");
+  const inFlight = useRef(false);
+  const navigate = useNavigate();
 
   /* =========================================================
      EMAIL VALIDATION
@@ -57,146 +58,69 @@ function Login() {
      LOGIN
   ========================================================= */
 
-  const handleLogin =
-    async () => {
-      if (loading) {
-        return;
+  const resetVerification = () => {
+    if (inFlight.current) return;
+    setChallenge(null);
+    setOtp("");
+    setPassword("");
+    setShowPassword(false);
+    setErrorMessage("");
+  };
+
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    if (inFlight.current) return;
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
+      setErrorMessage("Please enter your email and password.");
+      return;
+    }
+    if (!isValidEmail(normalizedEmail)) {
+      setErrorMessage("Please enter a valid email address.");
+      return;
+    }
+    if (challenge && !/^\d{6}$/.test(otp)) {
+      setErrorMessage("Enter the six-digit code from your email.");
+      return;
+    }
+
+    inFlight.current = true;
+    setLoading(true);
+    setErrorMessage("");
+    try {
+      const verification = challenge ? { challengeId: challenge.id, otp } : undefined;
+      const response = await loginAdmin(normalizedEmail, password, verification);
+
+      if (response?.success !== true) {
+        throw new Error(response?.message || "Sign-in failed.");
       }
-
-      setErrorMessage("");
-
-      const normalizedEmail =
-        String(
-          email || ""
-        )
-          .trim()
-          .toLowerCase();
-
-      /* =====================================================
-         VALIDATION
-      ===================================================== */
-
-      if (
-        !normalizedEmail ||
-        !password
-      ) {
-        setErrorMessage(
-          "Please enter your email and password."
-        );
-
-        return;
-      }
-
-      if (
-        !isValidEmail(
-          normalizedEmail
-        )
-      ) {
-        setErrorMessage(
-          "Please enter a valid email address."
-        );
-
-        return;
-      }
-
-      try {
-        setLoading(true);
-
-        /* =====================================================
-           LOGIN REQUEST
-        ===================================================== */
-
-        const response =
-          await loginAdmin(
-            normalizedEmail,
-            password,
-            {challengeId:challengeId || undefined,otp}
-          );
-
-        /* =====================================================
-           VALIDATE RESPONSE
-        ===================================================== */
-
-        if (
-          !response?.success
-        ) {
-          throw new Error(
-            response?.message ||
-              "Login failed"
-          );
+      if (response.mfaRequired === true) {
+        const id = response.challengeId;
+        if (verification || typeof id !== "string" || !id.trim() || id.length > 512) {
+          throw new Error("Could not start email verification. Please start over.");
         }
-
-        if(response.mfaRequired){setChallengeId(response.challengeId);setOtp("");return;}
-
-        const token =
-          response.token;
-
-        const admin =
-          response.data;
-
-        if (
-          !token ||
-          !admin
-        ) {
-          throw new Error(
-            "Invalid server response"
-          );
-        }
-
-        /* =====================================================
-           STORE SESSION
-        ===================================================== */
-
-        saveAdminSession(
-          token,
-          admin
-        );
-
-        /* =====================================================
-           NAVIGATE
-        ===================================================== */
-
-        navigate(
-          "/dashboard",
-          {
-            replace: true,
-          }
-        );
-      } catch (error) {
-        console.error(
-          "Admin login error:",
-          error
-        );
-
-        const message =
-          error?.response
-            ?.data
-            ?.message ||
-          error?.message ||
-          "Login failed. Please try again.";
-
-        setErrorMessage(
-          message
-        );
-      } finally {
-        setLoading(false);
+        setChallenge({ id });
+        setOtp("");
+        setShowPassword(false);
+        return;
       }
-    };
+      const { token, data: admin } = response;
+      if (typeof token !== "string" || !token.trim() || !admin || typeof admin !== "object" || Array.isArray(admin)) {
+        throw new Error("The server did not return a sign-in session.");
+      }
 
-  /* =========================================================
-     ENTER KEY
-  ========================================================= */
-
-  const handleKeyDown = (
-    event
-  ) => {
-    if (
-      event.key ===
-      "Enter"
-    ) {
-      event.preventDefault();
-
-      handleLogin();
+      saveAdminSession(token, admin);
+      setPassword("");
+      setOtp("");
+      setChallenge(null);
+      navigate("/dashboard", { replace: true });
+    } catch (error) {
+      // Do not log request errors: the request can contain the password and OTP.
+      setErrorMessage(error?.response?.data?.message || error?.message || "Sign-in failed. Please try again.");
+    } finally {
+      inFlight.current = false;
+      setLoading(false);
     }
   };
 
@@ -258,11 +182,13 @@ function Login() {
 
           <div className="mb-7">
             <h2 className="text-2xl font-extrabold text-[#1C1917]">
-              Welcome back
+              {challenge ? "Verify your email" : "Welcome back"}
             </h2>
 
             <p className="text-sm text-[#8C8276] mt-1">
-              Sign in using your administrator credentials.
+              {challenge
+                ? "Enter the six-digit code sent to " + email.trim() + "."
+                : "Sign in using your administrator credentials."}
             </p>
           </div>
 
@@ -271,7 +197,7 @@ function Login() {
           ================================================= */}
 
           {errorMessage && (
-            <div className="mb-5 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-sm font-medium text-red-600">
+            <div role="alert" className="mb-5 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-sm font-medium text-red-600">
               {errorMessage}
             </div>
           )}
@@ -280,19 +206,15 @@ function Login() {
               FORM
           ================================================= */}
 
-          <div
-            className="space-y-5"
-            onKeyDown={
-              handleKeyDown
-            }
-          >
+          <form className="space-y-5" onSubmit={handleLogin} aria-busy={loading} noValidate>
+            {!challenge && <>
 
             {/* ===============================================
                 EMAIL
             =============================================== */}
 
             <div>
-              <label className="block text-sm font-semibold text-[#4A433B] mb-2">
+              <label htmlFor="admin-email" className="block text-sm font-semibold text-[#4A433B] mb-2">
                 Email address
               </label>
 
@@ -304,6 +226,7 @@ function Login() {
                 />
 
                 <input
+                  id="admin-email"
                   type="email"
                   autoComplete="email"
                   value={email}
@@ -338,7 +261,7 @@ function Login() {
             =============================================== */}
 
             <div>
-              <label className="block text-sm font-semibold text-[#4A433B] mb-2">
+              <label htmlFor="admin-password" className="block text-sm font-semibold text-[#4A433B] mb-2">
                 Password
               </label>
 
@@ -355,6 +278,7 @@ function Login() {
                       ? "text"
                       : "password"
                   }
+                  id="admin-password"
                   autoComplete="current-password"
                   value={
                     password
@@ -416,27 +340,53 @@ function Login() {
               </div>
             </div>
 
+            </>}
+            {challenge && (
+              <div>
+                <label htmlFor="admin-otp" className="block text-sm font-semibold text-[#4A433B] mb-2">
+                  Email verification code
+                </label>
+                <div className="relative">
+                  <KeyRound size={19} aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 text-[#9C9184]" />
+                  <input
+                    id="admin-otp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    value={otp}
+                    disabled={loading}
+                    onChange={(event) => {
+                      setOtp(event.target.value.replace(/[^0-9]/g, "").slice(0, 6));
+                      setErrorMessage("");
+                    }}
+                    placeholder="Six-digit code"
+                    className="w-full h-14 pl-12 pr-4 rounded-xl border border-[#E4D8C8] bg-white text-[#1C1917] outline-none focus:border-[#FFB000] focus:ring-4 focus:ring-[#FFB000]/10 disabled:opacity-60"
+                  />
+                </div>
+              </div>
+            )}
+
             {/* ===============================================
                 LOGIN BUTTON
             =============================================== */}
 
-            {challengeId && <div className="mb-4"><label htmlFor="admin-otp" className="block mb-2 font-semibold">Verification code from your admin email</label><input id="admin-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/\D/g,""))} className="w-full h-14 rounded-xl border border-[#EEE4D5] px-4"/><button type="button" onClick={()=>{setChallengeId("");setOtp("");}} className="mt-2 text-sm underline">Request another code</button></div>}
             <button
-              type="button"
-              disabled={
-                loading
-              }
-              onClick={
-                handleLogin
-              }
+              type="submit"
+              disabled={loading}
               className="w-full h-14 rounded-xl bg-[#FFB000] hover:bg-[#EFA500] active:scale-[0.99] transition text-[#1C1917] font-extrabold shadow-lg shadow-yellow-200/60 disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100"
             >
               {loading
-                ? "Signing in..."
-                : challengeId ? "Verify and sign in" : "Sign in to Admin"}
+                ? challenge ? "Verifying..." : "Signing in..."
+                : challenge ? "Verify code and sign in" : "Sign in to Admin"}
             </button>
-
-          </div>
+            {challenge && (
+              <button type="button" onClick={resetVerification} disabled={loading}
+                className="w-full text-sm font-semibold text-[#875300] hover:underline disabled:opacity-50">
+                Start over
+              </button>
+            )}
+          </form>
 
           {/* =================================================
               SECURITY INFO

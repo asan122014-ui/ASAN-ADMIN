@@ -7,16 +7,18 @@ import adminApi from "./adminApi";
 export const loginAdmin = async (
   email,
   password,
-  verification = {}
+  verification
 ) => {
-  const response = await adminApi.post(
-    "/admin-auth/login",
-    {
-      email,
-      password,
-      ...verification,
+  const body = { email, password };
+  if (verification !== undefined) {
+    const { challengeId, otp } = verification || {};
+    if (typeof challengeId !== "string" || !challengeId.trim() ||
+        challengeId.length > 512 || typeof otp !== "string" || !/^\d{6}$/.test(otp)) {
+      throw new Error("Enter a valid six-digit verification code.");
     }
-  );
+    Object.assign(body, { challengeId, otp });
+  }
+  const response = await adminApi.post("/admin-auth/login", body);
 
   return response.data;
 };
