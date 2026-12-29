@@ -26,6 +26,7 @@ import ParentTable from "../components/ParentTable";
 import PendingAlert from "../components/PendingAlert";
 import LocationChangeRequests from "../components/LocationChangeRequests";
 import DriverPayouts from "../components/DriverPayouts";
+import ManualWithdrawalPanel from "../components/ManualWithdrawalPanel";
 import Announcements from '../components/Announcements';
 
 
@@ -1290,6 +1291,7 @@ function Dashboard() {
           <div><p className="admin-eyebrow">ASAN CONTROL CENTRE</p><h1>{currentSection.label}</h1><p>{currentSection.description}</p></div>
           <button type="button" className="admin-refresh" onClick={refreshDashboard} disabled={refreshing}><RefreshCw size={17} className={refreshing ? 'animate-spin' : ''}/>{refreshing ? 'Refreshing...' : 'Refresh'}</button>
         </header>
+        {role === 'superadmin' && <ManualWithdrawalPanel compact={view !== 'driverPayouts'} onOpen={() => setView('driverPayouts')} /> }
         {view === 'overview' && <>
         {/* ===================================================
             STATS
@@ -1606,7 +1608,7 @@ function Dashboard() {
 
             {view === "locationChanges" && <LocationChangeRequests />}
 
-            {view === "driverPayouts" && <DriverPayouts />}
+            {view === "driverPayouts" && <DriverPayouts readOnly />}
             {view === "institutes" && <Institutes />}
             {view === "announcements" && getStoredAdminRole() === 'superadmin' && <Announcements />}
 
